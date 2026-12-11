@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -11,5 +12,11 @@ class IssueRequest(BaseModel):
 
 class ReturnRequest(BaseModel):
     barcode: str = Field(..., min_length=1, max_length=100)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class FinePaymentRequest(BaseModel):
+    payment_method: Literal["cash", "upi", "card"]
 
     model_config = ConfigDict(str_strip_whitespace=True)
