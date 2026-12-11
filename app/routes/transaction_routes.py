@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.schemas.transaction_schema import IssueRequest, ReturnRequest
+from app.schemas.transaction_schema import IssueRequest, ReturnRequest, FinePaymentRequest
 from app.services.auth_dependencies import require_librarian_or_admin
-from app.services.transaction_service import issue_book, return_book, get_transactions
+from app.services.transaction_service import issue_book, return_book, get_transactions, pay_fine
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
@@ -38,3 +38,16 @@ def list_transactions(
     staff=Depends(require_librarian_or_admin)
 ):
     return get_transactions(status, q)
+
+
+
+@router.post("/{transaction_id}/pay-fine")
+def record_fine_payment(
+    transaction_id: str,
+    request: FinePaymentRequest,
+    staff=Depends(require_librarian_or_admin)
+):
+    try:
+        return pay_fine(transaction_id, request.payment_method, staff)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error))
