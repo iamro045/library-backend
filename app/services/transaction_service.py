@@ -4,6 +4,8 @@ from uuid import uuid4
 from bson import ObjectId
 from pymongo import ReturnDocument
 
+FINE_PER_DAY = 5  # INR per overdue calendar day
+
 from app.models.collections import (
     books_collection,
     book_copies_collection,
@@ -96,12 +98,21 @@ def return_book(barcode: str, staff):
         raise ValueError("No active issue transaction found for this barcode.")
 
     now = datetime.now(timezone.utc)
+    due_at = transaction.get("due_at")
+    overdue_days = max(0, (now.date() - due_at.date()).days) if due_at else 0
+    fine_amount = overdue_days * FINE_PER_DAY
+
     updated = transactions_collection.find_one_and_update(
         {"_id": transaction["_id"], "status": "issued"},
         {"$set": {
             "status": "returned",
             "returned_at": now,
-            "returned_by": staff.get("staff_id")
+            "returned_by": staff.get("staff_id"),
+            "overdue_days": overdue_days,
+            "fine_per_day": FINE_PER_DAY,
+            "fine_amount": fine_amount,
+            "fine_status": "pending" if fine_amount > 0 else "not_applicable",
+            "fine_paid_at": None,
         }},
         return_document=ReturnDocument.AFTER
     )
