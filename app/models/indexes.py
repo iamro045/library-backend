@@ -1,4 +1,3 @@
-
 from app.models.collections import (
     books_collection,
     book_copies_collection,
@@ -8,46 +7,23 @@ from app.models.collections import (
 
 
 def create_indexes():
-
-    # Books
-    books_collection.create_index(
-        "book_id",
-        unique=True
-    )
-
-    books_collection.create_index(
-        "barcode",
-        unique=True
-    )
-
+    books_collection.create_index("book_id", unique=True)
+    books_collection.create_index("barcode", unique=True)
     books_collection.create_index("title")
 
-    # Book copies - reserved for future functionality
-    book_copies_collection.create_index(
-        "barcode",
-        unique=True
-    )
-
+    book_copies_collection.create_index("barcode", unique=True)
     book_copies_collection.create_index("book_id")
 
-    # Members - reserved for future functionality
-    members_collection.create_index(
-        "member_id",
-        unique=True
-    )
+    # Member ID is unique; phone is indexed but may be shared.
+    members_collection.create_index("member_id", unique=True)
+    members_collection.create_index("full_name")
+    members_collection.create_index("phone")
 
-    # Users - reserved for future functionality
-    users_collection.create_index(
-        "username",
-        unique=True
-    )
-
+    users_collection.create_index("username", unique=True)
     users_collection.create_index(
         "email",
         unique=True,
-        partialFilterExpression={
-            "email": {"$type": "string"}
-        }
+        partialFilterExpression={"email": {"$type": "string"}}
     )
 
     print("Database indexes created successfully!")
