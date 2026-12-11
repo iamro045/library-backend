@@ -166,7 +166,6 @@ def pay_fine(transaction_id: str, payment_method: str, staff):
             "fine_paid_at": now,
             "fine_paid_by": staff.get("staff_id"),
             "fine_payment_method": payment_method,
-            "fine_paid_amount": "$fine_amount",
         }},
         return_document=ReturnDocument.AFTER
     )
