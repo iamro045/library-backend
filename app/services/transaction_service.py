@@ -150,3 +150,37 @@ def get_transactions(status=None, search=None):
         _transaction_view(item)
         for item in transactions_collection.find(query).sort("issued_at", -1).limit(500)
     ]
+
+
+def pay_fine(transaction_id: str, payment_method: str, staff):
+    now = datetime.now(timezone.utc)
+    updated = transactions_collection.find_one_and_update(
+        {
+            "transaction_id": transaction_id,
+            "status": "returned",
+            "fine_status": "pending",
+            "fine_amount": {"$gt": 0},
+        },
+        {"$set": {
+            "fine_status": "paid",
+            "fine_paid_at": now,
+            "fine_paid_by": staff.get("staff_id"),
+            "fine_payment_method": payment_method,
+            "fine_paid_amount": "$fine_amount",
+        }},
+        return_document=ReturnDocument.AFTER
+    )
+    if not updated:
+        raise ValueError("No unpaid fine found. It may already be paid or no fine is due.")
+
+    # Store the exact collected amount as a numeric value from the transaction.
+    amount = float(updated.get("fine_amount", 0))
+    transactions_collection.update_one(
+        {"transaction_id": transaction_id, "fine_status": "paid"},
+        {"$set": {"fine_paid_amount": amount}}
+    )
+    updated["fine_paid_amount"] = amount
+    return {
+        "message": f"Fine payment of ₹{amount:.2f} recorded successfully.",
+        "transaction": _transaction_view(updated)
+    }
