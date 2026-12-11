@@ -2,6 +2,7 @@ from app.models.collections import (
     books_collection,
     book_copies_collection,
     members_collection,
+    transactions_collection,
     users_collection
 )
 
@@ -18,6 +19,11 @@ def create_indexes():
     members_collection.create_index("member_id", unique=True)
     members_collection.create_index("full_name")
     members_collection.create_index("phone")
+
+    # Issue/return history
+    transactions_collection.create_index("transaction_id", unique=True)
+    transactions_collection.create_index([("barcode", 1), ("status", 1)])
+    transactions_collection.create_index([("member_id", 1), ("issued_at", -1)])
 
     users_collection.create_index("username", unique=True)
     users_collection.create_index(
