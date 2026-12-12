@@ -1,11 +1,23 @@
 from datetime import datetime, time, timezone
 
 from fastapi import APIRouter, Depends, Query, HTTPException
+from bson import ObjectId
 
 from app.models.collections import transactions_collection
 from app.services.auth_dependencies import require_librarian_or_admin
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
+
+
+def _serialize_mongo_values(value):
+    """Convert MongoDB-only types into JSON-safe values recursively."""
+    if isinstance(value, ObjectId):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _serialize_mongo_values(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_serialize_mongo_values(item) for item in value]
+    return value
 
 
 def _date_bound(value: str | None, end_of_day: bool = False):
@@ -41,6 +53,7 @@ def transaction_report(
     if status:
         query["status"] = status
     rows = list(transactions_collection.find(query, {"_id": 0}).sort("issued_at", -1).limit(2000))
+    rows = _serialize_mongo_values(rows)
     return {"count": len(rows), "items": rows}
 
 
