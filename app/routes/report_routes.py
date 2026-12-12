@@ -54,6 +54,7 @@ def transaction_report(
         query["status"] = status
     rows = list(transactions_collection.find(query, {"_id": 0}).sort("issued_at", -1).limit(2000))
     rows = _serialize_mongo_values(rows)
+    rows = _serialize_mongo_values(rows)
     return {"count": len(rows), "items": rows}
 
 
@@ -64,6 +65,7 @@ def overdue_report(staff=Depends(require_librarian_or_admin)):
         {"status": "issued", "due_at": {"$lt": now}},
         {"_id": 0},
     ).sort("due_at", 1).limit(2000))
+    rows = _serialize_mongo_values(rows)
     return {"count": len(rows), "items": rows}
 
 
@@ -88,4 +90,5 @@ def member_activity_report(
 ):
     query = {"member_id": member_id.strip().upper()} if member_id and member_id.strip() else {}
     rows = list(transactions_collection.find(query, {"_id": 0}).sort("issued_at", -1).limit(2000))
+    rows = _serialize_mongo_values(rows)
     return {"count": len(rows), "items": rows}
