@@ -7,6 +7,7 @@ from pymongo import ReturnDocument
 FINE_PER_DAY = 5  # INR per overdue calendar day
 
 from app.services.email_service import send_email
+from app.services.email_templates import build_transaction_email_html
 
 from app.models.collections import (
     books_collection,
@@ -63,19 +64,22 @@ def issue_book(barcode: str, loan_days: int, staff, member_id: str | None = None
         raise ValueError("The catalogue book linked to this copy is unavailable.")
 
     now = datetime.now(timezone.utc)
+    borrower_name = borrower.get("full_name") or "Library user"
     transaction = {
         "transaction_id": str(uuid4()),
         "member_id": borrower_id if borrower_type == "member" else None,
         "student_id": borrower_id if borrower_type == "student" else None,
         "borrower_type": borrower_type,
-        "member_name": borrower.get("full_name"),
-        "member_email": borrower.get("email"),
-        "student_name": borrower.get("full_name") if borrower_type == "student" else None,
+        "member_name": borrower_name,
+        "member_email": borrower.get("email") if borrower_type == "member" else None,
+        "student_name": borrower_name if borrower_type == "student" else None,
         "student_email": borrower.get("email") if borrower_type == "student" else None,
         "copy_id": copy["_id"],
         "barcode": barcode,
         "book_id": str(book.get("book_id", "")),
         "book_title": book.get("title"),
+        "book_author": book.get("author"),
+        "book_publication": book.get("publication"),
         "issued_at": now,
         "due_at": now + timedelta(days=loan_days),
         "returned_at": None,
@@ -84,7 +88,6 @@ def issue_book(barcode: str, loan_days: int, staff, member_id: str | None = None
         "returned_by": None,
     }
 
-    # Conditional update prevents two staff members issuing the same copy concurrently.
     reserved = book_copies_collection.find_one_and_update(
         {"_id": copy["_id"], "status": "available"},
         {"$set": {"status": "issued", "updated_at": now}},
@@ -104,15 +107,36 @@ def issue_book(barcode: str, loan_days: int, staff, member_id: str | None = None
 
     notification_email = transaction.get("student_email") or transaction.get("member_email")
     if notification_email:
+        due_date = transaction["due_at"].strftime("%d %B %Y")
+        borrower_id_label = borrower_id
+        plain_body = (
+            f"Hello {borrower_name},\n\n"
+            f'The book "{transaction.get("book_title")}" (barcode: {barcode}) '
+            f'was issued to you. Due date: {due_date}.\n\n'
+            "Please return the book on or before the due date.\n"
+            "University Library | LibraDesk"
+        )
+        html_body = build_transaction_email_html(
+            heading="Book Issued Successfully",
+            intro="your book has been issued successfully. Please review the details below.",
+            borrower_name=borrower_name,
+            borrower_id=borrower_id_label,
+            book_title=transaction.get("book_title"),
+            book_id=transaction.get("book_id"),
+            barcode=barcode,
+            author=transaction.get("book_author"),
+            publication=transaction.get("book_publication"),
+            event_date=due_date,
+            event_label="Return by",
+            status_label="Issue confirmed",
+        )
         send_email(
             notification_email,
             "LibraDesk: Book issue confirmation",
-            f"Hello {transaction.get('member_name') or 'Member'},\\n\\n"
-            f'The book "{transaction.get("book_title")}" (barcode: {barcode}) '
-            f'was issued to you. Due date: {transaction["due_at"].date().isoformat()}.\\n\\n'
-            "Please return the book on or before the due date.\\nLibraDesk Library",
+            plain_body,
             "issue_confirmation",
             transaction["transaction_id"],
+            html_body=html_body,
         )
 
     return {
@@ -157,21 +181,43 @@ def return_book(barcode: str, staff):
         {"$set": {"status": "available", "updated_at": now}}
     )
     if copy_result.modified_count != 1:
-        # Keep the transaction visible as returned, but report an inventory inconsistency.
         raise RuntimeError("Return recorded, but copy availability could not be updated. Inventory reconciliation is required.")
 
     notification_email = transaction.get("student_email") or transaction.get("member_email")
     if notification_email:
+        borrower_name = transaction.get("student_name") or transaction.get("member_name") or "Library user"
+        borrower_id = transaction.get("student_id") or transaction.get("member_id") or "Not available"
+        returned_date = now.strftime("%d %B %Y")
+        plain_body = (
+            f"Hello {borrower_name},\n\n"
+            f'The book "{transaction.get("book_title")}" (barcode: {barcode}) '
+            "has been marked as returned.\n"
+            f"Overdue days: {overdue_days}\nFine amount: ₹{fine_amount:.2f}\n\n"
+            "University Library | LibraDesk"
+        )
+        html_body = build_transaction_email_html(
+            heading="Book Return Confirmation",
+            intro="the returned book has been recorded in the library system.",
+            borrower_name=borrower_name,
+            borrower_id=borrower_id,
+            book_title=transaction.get("book_title"),
+            book_id=transaction.get("book_id"),
+            barcode=barcode,
+            author=transaction.get("book_author"),
+            publication=transaction.get("book_publication"),
+            event_date=returned_date,
+            event_label="Returned on",
+            status_label="Return recorded",
+            overdue_days=overdue_days,
+            fine_amount=fine_amount,
+        )
         send_email(
             notification_email,
             "LibraDesk: Book return confirmation",
-            f"Hello {transaction.get('member_name') or 'Member'},\\n\\n"
-            f'The book "{transaction.get("book_title")}" (barcode: {barcode}) '
-            "has been marked as returned.\\n"
-            f"Overdue days: {overdue_days}\\nFine amount: ₹{fine_amount:.2f}\\n\\n"
-            "LibraDesk Library",
+            plain_body,
             "return_confirmation",
             transaction["transaction_id"],
+            html_body=html_body,
         )
 
     return {
@@ -220,7 +266,6 @@ def pay_fine(transaction_id: str, payment_method: str, staff):
     if not updated:
         raise ValueError("No unpaid fine found. It may already be paid or no fine is due.")
 
-    # Store the exact collected amount as a numeric value from the transaction.
     amount = float(updated.get("fine_amount", 0))
     transactions_collection.update_one(
         {"transaction_id": transaction_id, "fine_status": "paid"},
