@@ -12,6 +12,7 @@ from app.models.collections import (
     books_collection,
     book_copies_collection,
     members_collection,
+    students_collection,
     transactions_collection,
 )
 
@@ -27,16 +28,28 @@ def _transaction_view(transaction):
     return transaction
 
 
-def issue_book(member_id: str, barcode: str, loan_days: int, staff):
-    member_id = member_id.strip().upper()
+def issue_book(barcode: str, loan_days: int, staff, member_id: str | None = None, student_id: str | None = None):
     barcode = barcode.strip()
+    borrower = None
+    borrower_id = None
+    borrower_type = None
 
-    member = members_collection.find_one({
-        "member_id": member_id,
-        "is_active": True
-    })
-    if not member:
-        raise ValueError("Active member not found. Check the Member ID or member status.")
+    if student_id:
+        student_id = student_id.strip().upper()
+        borrower = students_collection.find_one({"student_id": student_id, "is_active": True})
+        if not borrower:
+            raise ValueError("Active student not found. Check the Student ID or student status.")
+        borrower_id = student_id
+        borrower_type = "student"
+    elif member_id:
+        member_id = member_id.strip().upper()
+        borrower = members_collection.find_one({"member_id": member_id, "is_active": True})
+        if not borrower:
+            raise ValueError("Active member not found. Check the Member ID or member status.")
+        borrower_id = member_id
+        borrower_type = "member"
+    else:
+        raise ValueError("Provide a Student ID or Member ID.")
 
     copy = book_copies_collection.find_one({"barcode": barcode})
     if not copy:
@@ -52,9 +65,13 @@ def issue_book(member_id: str, barcode: str, loan_days: int, staff):
     now = datetime.now(timezone.utc)
     transaction = {
         "transaction_id": str(uuid4()),
-        "member_id": member_id,
-        "member_name": member.get("full_name"),
-        "member_email": member.get("email"),
+        "member_id": borrower_id if borrower_type == "member" else None,
+        "student_id": borrower_id if borrower_type == "student" else None,
+        "borrower_type": borrower_type,
+        "member_name": borrower.get("full_name"),
+        "member_email": borrower.get("email"),
+        "student_name": borrower.get("full_name") if borrower_type == "student" else None,
+        "student_email": borrower.get("email") if borrower_type == "student" else None,
         "copy_id": copy["_id"],
         "barcode": barcode,
         "book_id": str(book.get("book_id", "")),
@@ -85,9 +102,10 @@ def issue_book(member_id: str, barcode: str, loan_days: int, staff):
         )
         raise
 
-    if transaction.get("member_email"):
+    notification_email = transaction.get("student_email") or transaction.get("member_email")
+    if notification_email:
         send_email(
-            transaction["member_email"],
+            notification_email,
             "LibraDesk: Book issue confirmation",
             f"Hello {transaction.get('member_name') or 'Member'},\\n\\n"
             f'The book "{transaction.get("book_title")}" (barcode: {barcode}) '
@@ -142,9 +160,10 @@ def return_book(barcode: str, staff):
         # Keep the transaction visible as returned, but report an inventory inconsistency.
         raise RuntimeError("Return recorded, but copy availability could not be updated. Inventory reconciliation is required.")
 
-    if transaction.get("member_email"):
+    notification_email = transaction.get("student_email") or transaction.get("member_email")
+    if notification_email:
         send_email(
-            transaction["member_email"],
+            notification_email,
             "LibraDesk: Book return confirmation",
             f"Hello {transaction.get('member_name') or 'Member'},\\n\\n"
             f'The book "{transaction.get("book_title")}" (barcode: {barcode}) '
@@ -169,6 +188,7 @@ def get_transactions(status=None, search=None):
         term = search.strip()
         query["$or"] = [
             {"member_id": {"$regex": term, "$options": "i"}},
+            {"student_id": {"$regex": term, "$options": "i"}},
             {"member_name": {"$regex": term, "$options": "i"}},
             {"book_title": {"$regex": term, "$options": "i"}},
             {"barcode": {"$regex": term, "$options": "i"}},
