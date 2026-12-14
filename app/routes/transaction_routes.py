@@ -13,7 +13,7 @@ def issue(
     staff=Depends(require_librarian_or_admin)
 ):
     try:
-        return issue_book(request.member_id, request.barcode, request.loan_days, staff)
+        return issue_book(request.barcode, request.loan_days, staff, member_id=request.member_id, student_id=request.student_id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
 
