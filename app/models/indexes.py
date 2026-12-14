@@ -2,6 +2,7 @@ from app.models.collections import (
     books_collection,
     book_copies_collection,
     members_collection,
+    students_collection,
     transactions_collection,
     users_collection,
     email_notifications_collection,
@@ -20,6 +21,11 @@ def create_indexes():
     members_collection.create_index("member_id", unique=True)
     members_collection.create_index("full_name")
     members_collection.create_index("phone")
+
+    # Student ID is unique; mobile numbers may be shared.
+    students_collection.create_index("student_id", unique=True)
+    students_collection.create_index("full_name")
+    students_collection.create_index("mobile")
 
     # Issue/return history
     transactions_collection.create_index("transaction_id", unique=True)
