@@ -6,6 +6,8 @@ from pymongo import ReturnDocument
 
 FINE_PER_DAY = 5  # INR per overdue calendar day
 
+from app.services.email_service import send_email
+
 from app.models.collections import (
     books_collection,
     book_copies_collection,
@@ -52,6 +54,7 @@ def issue_book(member_id: str, barcode: str, loan_days: int, staff):
         "transaction_id": str(uuid4()),
         "member_id": member_id,
         "member_name": member.get("full_name"),
+        "member_email": member.get("email"),
         "copy_id": copy["_id"],
         "barcode": barcode,
         "book_id": str(book.get("book_id", "")),
@@ -81,6 +84,18 @@ def issue_book(member_id: str, barcode: str, loan_days: int, staff):
             {"$set": {"status": "available", "updated_at": datetime.now(timezone.utc)}}
         )
         raise
+
+    if transaction.get("member_email"):
+        send_email(
+            transaction["member_email"],
+            "LibraDesk: Book issue confirmation",
+            f"Hello {transaction.get('member_name') or 'Member'},\\n\\n"
+            f'The book "{transaction.get("book_title")}" (barcode: {barcode}) '
+            f'was issued to you. Due date: {transaction["due_at"].date().isoformat()}.\\n\\n'
+            "Please return the book on or before the due date.\\nLibraDesk Library",
+            "issue_confirmation",
+            transaction["transaction_id"],
+        )
 
     return {
         "message": "Book issued successfully",
@@ -126,6 +141,19 @@ def return_book(barcode: str, staff):
     if copy_result.modified_count != 1:
         # Keep the transaction visible as returned, but report an inventory inconsistency.
         raise RuntimeError("Return recorded, but copy availability could not be updated. Inventory reconciliation is required.")
+
+    if transaction.get("member_email"):
+        send_email(
+            transaction["member_email"],
+            "LibraDesk: Book return confirmation",
+            f"Hello {transaction.get('member_name') or 'Member'},\\n\\n"
+            f'The book "{transaction.get("book_title")}" (barcode: {barcode}) '
+            "has been marked as returned.\\n"
+            f"Overdue days: {overdue_days}\\nFine amount: ₹{fine_amount:.2f}\\n\\n"
+            "LibraDesk Library",
+            "return_confirmation",
+            transaction["transaction_id"],
+        )
 
     return {
         "message": "Book returned successfully",
