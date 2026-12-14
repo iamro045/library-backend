@@ -6,8 +6,15 @@ from email.message import EmailMessage
 from app.models.collections import email_notifications_collection
 
 
-def send_email(to_email: str, subject: str, body: str, notification_type: str, reference_id: str | None = None) -> bool:
-    """Send one email and persist its outcome. Never raise SMTP errors to callers."""
+def send_email(
+    to_email: str,
+    subject: str,
+    body: str,
+    notification_type: str,
+    reference_id: str | None = None,
+    html_body: str | None = None,
+) -> bool:
+    """Send a notification with a plain-text fallback and optional HTML version."""
     now = datetime.now(timezone.utc)
     record = {
         "notification_type": notification_type,
@@ -38,6 +45,8 @@ def send_email(to_email: str, subject: str, body: str, notification_type: str, r
     message["To"] = to_email
     message["Subject"] = subject
     message.set_content(body)
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
 
     try:
         with smtplib.SMTP(smtp_server, smtp_port, timeout=20) as server:
