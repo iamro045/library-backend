@@ -16,6 +16,7 @@ from app.routes.auth_routes import router as auth_router
 from app.routes.member_routes import router as member_router
 from app.routes.transaction_routes import router as transaction_router
 from app.routes.report_routes import router as report_router
+from app.routes.notification_routes import router as notification_router
 
 
 @asynccontextmanager
@@ -47,6 +48,7 @@ app.include_router(dashboard_router)
 app.include_router(member_router)
 app.include_router(transaction_router)
 app.include_router(report_router)
+app.include_router(notification_router)
 
 
 @app.get("/")
