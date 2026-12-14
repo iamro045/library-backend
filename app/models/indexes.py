@@ -3,7 +3,8 @@ from app.models.collections import (
     book_copies_collection,
     members_collection,
     transactions_collection,
-    users_collection
+    users_collection,
+    email_notifications_collection,
 )
 
 
@@ -24,6 +25,10 @@ def create_indexes():
     transactions_collection.create_index("transaction_id", unique=True)
     transactions_collection.create_index([("barcode", 1), ("status", 1)])
     transactions_collection.create_index([("member_id", 1), ("issued_at", -1)])
+
+    # Email delivery history and reminder deduplication support.
+    email_notifications_collection.create_index([("reference_id", 1), ("notification_type", 1)])
+    email_notifications_collection.create_index("created_at")
 
     users_collection.create_index("username", unique=True)
     users_collection.create_index(
